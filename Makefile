@@ -1,5 +1,6 @@
 HOMEFILES := $(shell ls -A $(HOME))
-DOTFILES := $(shell ls -A dotfiles)
+DOTDIRS  := .claude .config
+DOTFILES := $(filter-out $(DOTDIRS),$(shell ls -A dotfiles)) $(shell cd dotfiles && find $(DOTDIRS) -type f)
 USER := $(shell whoami)
 
 # Am I Windows?
@@ -19,6 +20,7 @@ link: $(DOTFILES)
 $(DOTFILES):
 	$(eval DOT=$(PWD)/dotfiles/$@)
 	$(eval HOMEDOT=$(HOME)/$@)
+	@mkdir -p $(dir $(HOMEDOT))
 	@if [ -d $(HOMEDOT) ]; then \
 		rm -r $(HOMEDOT); \
 	fi;

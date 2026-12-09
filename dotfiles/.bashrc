@@ -43,12 +43,14 @@ if [ -f ~/.env ]; then
 fi
 
 # custom stuff
+export PATH="$HOME/.sh/bin:$PATH"
 source $HOME/.sh/gitdir.sh
-source $HOME/.sh/jwt.sh
-source $HOME/.sh/kube.sh
+source $HOME/.sh/comp/_gitdir.sh
 source $HOME/.sh/ps1.sh
 source $HOME/.sh/nvm.sh
-source $HOME/.sh/wttr.sh
+source $HOME/.sh/git.sh
+source $HOME/.sh/comp/_git_worktree_path.sh
+source $HOME/.sh/comp/_git_sync.sh
 
 # set GPG_TTY for gpgsigning in wsl shell
 export GPG_TTY=$(tty)

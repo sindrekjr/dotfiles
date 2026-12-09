@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# git worktree-path <name>  print the path of a worktree matched by path suffix (.name, /name) or branch
+set -euo pipefail
+
+query=${1:?usage: git worktree-path <name>}
+
+target=$(git worktree list --porcelain | awk -v query="$query" '
+  function ends(text, tail) { return length(text) >= length(tail) && substr(text, length(text) - length(tail) + 1) == tail }
+  /^worktree / { path = substr($0, 10); branch = "" }
+  /^branch /   { branch = substr($0, 19) }
+  /^$/         { if (ends(path, "." query) || ends(path, "/" query) || branch == query) { print path; exit } }
+')
+
+[ -n "$target" ] || { echo "git-worktree-path: no worktree matching '$query'" >&2; exit 1; }
+echo "$target"

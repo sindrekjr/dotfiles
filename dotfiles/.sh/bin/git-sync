@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# git sync [<source-worktree>] [--link|--unlink]   run from the worktree to sync INTO
+#   <source-worktree> is a path or a name, see git-worktree-path
+#   (default)  copy the source's ignored files; existing paths are left alone
+#   --link     symlink them instead
+#   --unlink   remove symlinks that point back into the source, or into any other worktree if none is given
+set -euo pipefail
+
+usage="usage: git sync [<source-worktree>] [--link|--unlink]"
+fail() { echo "git-sync: $1" >&2; exit 1; }
+
+mode=""
+source_arg=""
+for arg in "$@"; do
+  case "$arg" in
+    --link|--unlink) mode=$arg ;;
+    -*)              fail "$usage" ;;
+    *)               source_arg=$arg ;;
+  esac
+done
+
+dest=$(git rev-parse --show-toplevel)
+
+# worktrees to sync from (one) or unlink from (one, or all others)
+sources=()
+if [ -n "$source_arg" ]; then
+  [ -d "$source_arg" ] || source_arg=$(git-worktree-path "$source_arg")
+  sources=("$(cd "$source_arg" && git rev-parse --show-toplevel)")
+  [ "${sources[0]}" != "$dest" ] || fail "source and destination are the same worktree ($dest)"
+elif [ "$mode" = --unlink ]; then
+  mapfile -t sources < <(git worktree list --porcelain | sed -n 's/^worktree //p' | grep -vxF "$dest")
+else
+  fail "$usage"
+fi
+
+ignored_paths() { git -C "$1" ls-files --others --ignored --exclude-standard --directory | sed 's|/$||'; }
+
+if [ "$mode" = --unlink ]; then
+  ignored_paths "$dest" | while read -r path; do
+    [ -L "$dest/$path" ] || continue
+    target=$(readlink "$dest/$path")
+    for src in "${sources[@]}"; do
+      [ "$target" = "$src/$path" ] || continue
+      rm "$dest/$path" && echo "unlink $path"
+      break
+    done
+  done
+  exit
+fi
+
+src=${sources[0]}
+ignored_paths "$src" | grep -vE '(^|/)(\.zig-cache|zig-out|node_modules)$' | while read -r path; do
+  [ -e "$dest/$path" ] || [ -L "$dest/$path" ] && { echo "skip $path (exists)"; continue; }
+
+  mkdir -p "$dest/$(dirname "$path")"
+  case "$mode" in
+    --link) ln -s "$src/$path" "$dest/$path" ;;
+    *)      cp -a "$src/$path" "$dest/$path" ;;
+  esac
+done

@@ -13,6 +13,8 @@
 	compare = difftool -t vimdiff -y
 [commit]
 	gpgsign = true
+[completion]
+	commands = hop # git.sh
 [core]
 	autocrlf = false
 	fsmonitor = false # maybe later?

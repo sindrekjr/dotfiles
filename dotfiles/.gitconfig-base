@@ -5,7 +5,7 @@
 	pad = add --patch
 	undo = reset HEAD~1
 	amend = commit --amend
-	unstage = restore --staged .
+	unstage = "!f() { git restore --staged $1; }; f"
 	trim = "!f() { git for-each-ref --format='%(refname:short)' refs/heads/ | grep -v $1 | xargs -I '{}' sh -c 'git merge-base --is-ancestor {} $1 && git branch -d {}' - $1; }; f"
 	branches = branch --format='%(HEAD:sha) %(color:red)%(refname:short) %(color:yellow)(%(objectname:short))%(color:reset) %(contents:subject) %(color:italic green)- %(authorname) (%(committerdate:relative))' --sort=-committerdate
 	last = log -1 HEAD --stat

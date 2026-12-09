@@ -1,0 +1,31 @@
+[global_config]
+  suppress_multiple_term_dialog = True
+[keybindings]
+  go_next = <Primary><Shift>aring
+  go_prev = <Primary><Shift>p
+  split_auto = <Primary>a
+  split_horiz = <Primary><Shift>n
+  split_vert = <Primary>n
+  toggle_zoom = <Primary><Shift>z
+  broadcast_off = <Alt>o
+  broadcast_all = <Alt>a
+[profiles]
+  [[default]]
+    background_darkness = 0.8
+    background_type = transparent
+    cursor_shape = ibeam
+    font = JetBrains Mono 11
+    show_titlebar = False
+    scrollbar_position = hidden
+    scrollback_infinite = True
+    copy_on_selection = True
+[layouts]
+  [[default]]
+    [[[window0]]]
+      type = Window
+      parent = ""
+    [[[child1]]]
+      type = Terminal
+      parent = window0
+      profile = default
+[plugins]

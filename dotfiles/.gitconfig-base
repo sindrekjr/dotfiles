@@ -14,7 +14,7 @@
 [commit]
 	gpgsign = true
 [completion]
-	commands = hop # git.sh
+	commands = hop squirrel fly # git.sh
 [core]
 	autocrlf = false
 	fsmonitor = false # maybe later?

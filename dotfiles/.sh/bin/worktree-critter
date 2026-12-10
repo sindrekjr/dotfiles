@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# worktree-critter <squirrel|bird> <from> <to>  animate a critter travelling between the worktrees containing two paths
+set -euo pipefail
+
+[ -t 1 ] || exit 0
+
+critter=$1
+
+# Worktrees, labelled like git-worktree-path matches them (heimdall.1175 -> 1175)
+mapfile -t roots < <(git -C "$2" worktree list --porcelain | sed -n 's/^worktree //p')
+from_root=$(git -C "$2" rev-parse --show-toplevel)
+to_root=$(git -C "$3" rev-parse --show-toplevel)
+
+labels=()
+for root in "${roots[@]}"; do name=${root##*/}; labels+=("${name##*.}"); done
+
+index_of() {
+  local i
+  for i in "${!roots[@]}"; do [ "${roots[$i]}" = "$1" ] && { echo "$i"; return; }; done
+  return 1
+}
+from_index=$(index_of "$from_root")
+to_index=$(index_of "$to_root")
+
+## ---------------------------------------------------------------
+## Critters and their trees; sprites face right and are mirrored
+## for leftward travel. Spaces around a sprite's outline are
+## transparent.
+##
+## tree               tree art, rows top to bottom
+## canopy_rows        leading tree rows coloured as leaves
+## slot               minimum columns per worktree
+## rest               sprite shown at departure and arrival
+## moving             sprites cycled per frame while in transit
+## *_anchor           sprite column held over the perch
+## perch_row          tree row the critter's lowest line sits on
+## perch_left/_right  tree columns to perch on either side
+## sky                rows above the trees to travel through
+## stride             columns travelled per frame
+## delay              seconds per frame
+## ---------------------------------------------------------------
+case "$critter" in
+  squirrel)
+    tree=(
+      '        .@@@.        '
+      '     .@@@@@@@@@.     '
+      '    @@@@@@@@@@@@@    '
+      $'     \'@@@\\|/@@@\'     '
+      '          |          '
+      '          |          '
+      '          |          '
+      '          |          '
+      '_______   |   _______'
+      '       \__|__/       '
+      '          |          '
+      '         /|\         '
+    )
+    canopy_rows=4
+    slot=25
+    sitting=(
+      ' ,-.'
+      '(  \  .^.'
+      " \\  \\( '>"
+      '  `-(__)_)'
+    )
+    leaping=(
+      ' ,~~~-.   .^.'
+      "(  .--'\`-( '>"
+      " \`-'   \`-\`--'"
+    )
+    rest=sitting;  rest_anchor=5
+    moving=(leaping); moving_anchor=6
+    perch_row=7; perch_left=3; perch_right=17
+    sky=3; stride=2; delay=0.035
+    ;;
+  bird)
+    tree=(
+      '  .@@@.  '
+      ' @@@@@@@ '
+      "  '@|@'  "
+      '    |    '
+    )
+    canopy_rows=3
+    slot=13
+    perched=(
+      '   _'
+      '__( o>'
+      '\___)'
+    )
+    wings_up=(
+      '   \\'
+      '__(_)o>'
+      ''
+    )
+    wings_level=(
+      ''
+      '__(=)o>'
+      ''
+    )
+    wings_down=(
+      ''
+      '__(_)o>'
+      '   //'
+    )
+    rest=perched;  rest_anchor=3
+    moving=(wings_up wings_up wings_level wings_down wings_down wings_level); moving_anchor=3
+    perch_row=-1; perch_left=4; perch_right=4
+    sky=6; stride=1; delay=0.03
+    ;;
+  *)
+    echo "usage: worktree-critter <squirrel|bird> <from> <to>" >&2
+    exit 1
+    ;;
+esac
+
+mirror() {  # mirror <line>  flip horizontally, swapping direction-sensitive characters
+  local reversed='' i
+  for (( i = ${#1} - 1; i >= 0; i-- )); do reversed+=${1:i:1}; done
+  printf '%s' "$reversed" | tr $'()<>/\\\\`\'' $')(><\\\\/\'`'
+}
+
+face() {  # face <sprite name>  define padded <name>_right and mirrored <name>_left
+  declare -ga "${1}_right=()" "${1}_left=()"
+  local -n source=$1 right=${1}_right left=${1}_left
+  local line padded widest=0
+  for line in "${source[@]}"; do (( ${#line} <= widest )) || widest=${#line}; done
+  for line in "${source[@]}"; do
+    printf -v padded '%-*s' "$widest" "$line"
+    right+=("$padded")
+    left+=("$(mirror "$padded")")
+  done
+}
+
+face "$rest"
+for sprite in "${moving[@]}"; do face "$sprite"; done
+
+leaves=$'\033[32m'
+bark=$'\033[38;5;94m'
+fur=$'\033[1;38;5;172m'
+plain=$'\033[0m'
+
+## ---------------------------------------------------------------
+## Scene; sky rows above a row of trees with labels beneath
+## ---------------------------------------------------------------
+for label in "${labels[@]}"; do (( ${#label} + 2 <= slot )) || slot=$(( ${#label} + 2 )); done
+width=$(( slot * ${#roots[@]} ))
+inset=$(( (slot - ${#tree[0]}) / 2 ))
+
+centered() {  # centered <text> <width>
+  local left=$(( ($2 - ${#1}) / 2 ))
+  printf '%*s%s%*s' "$left" '' "$1" "$(( $2 - ${#1} - left ))" ''
+}
+
+rows=()
+colors=()
+for (( r = 0; r < sky; r++ )); do rows+=("$(printf '%*s' "$width" '')"); colors+=("$plain"); done
+for r in "${!tree[@]}"; do
+  row=''
+  for root in "${roots[@]}"; do row+=$(centered "${tree[$r]}" "$slot"); done
+  rows+=("$row")
+  if (( r < canopy_rows )); then colors+=("$leaves"); else colors+=("$bark"); fi
+done
+row=''
+for label in "${labels[@]}"; do row+=$(centered "$label" "$slot"); done
+rows+=("$row")
+colors+=("$plain")
+
+(( width <= $(tput cols) && ${#rows[@]} < $(tput lines) )) || exit 0
+
+draw() {  # draw <left column> <bottom row> <sprite name>
+  local -n sprite=$3
+  local top=$(( $2 - ${#sprite[@]} + 1 )) frame='' r start end line part trimmed lead tail
+  for r in "${!rows[@]}"; do
+    line=${rows[$r]}
+    if (( r < top || r > $2 )); then frame+="${colors[$r]}${line}${plain}"$'\033[K\n'; continue; fi
+
+    # Opaque span from the sprite's first to last visible character, clipped to the scene
+    part=${sprite[r - top]}
+    trimmed=${part#"${part%%[! ]*}"}; lead=$(( ${#part} - ${#trimmed} ))
+    trimmed=${part%"${part##*[! ]}"}; tail=${#trimmed}
+    start=$(( $1 + lead < 0 ? 0 : $1 + lead ))
+    end=$(( $1 + tail > width ? width : $1 + tail ))
+    (( end >= start )) || end=$start
+
+    frame+="${colors[$r]}${line:0:start}${fur}${part:start - $1:end - start}"
+    frame+="${colors[$r]}${line:end}${plain}"$'\033[K\n'
+  done
+  printf '%s\033[%dA' "$frame" "${#rows[@]}"
+}
+
+## ---------------------------------------------------------------
+## Travel from the perch facing the target to the target's near
+## perch, along a parabola that rises with distance
+## ---------------------------------------------------------------
+if (( to_index >= from_index )); then
+  facing=right; launch=$perch_right; landing=$perch_left
+else
+  facing=left;  launch=$perch_left;  landing=$perch_right
+fi
+(( to_index != from_index )) || landing=$launch
+
+anchor_of() {  # anchor_of <anchor column> <sprite name>
+  local -n sprite=${2}_right
+  [ "$facing" = right ] && echo "$1" || echo $(( ${#sprite[0]} - 1 - $1 ))
+}
+rows_of() {  # rows_of <sprite name>
+  local -n sprite=$1
+  echo "${#sprite[@]}"
+}
+rest_offset=$(anchor_of "$rest_anchor" "$rest")
+moving_offset=$(anchor_of "$moving_anchor" "${moving[0]}")
+moving_rows=$(rows_of "${moving[0]}")
+
+x0=$(( from_index * slot + inset + launch ))
+x1=$(( to_index   * slot + inset + landing ))
+perch=$(( sky + perch_row ))
+distance=$(( x1 > x0 ? x1 - x0 : x0 - x1 ))
+ceiling=$(( perch - moving_rows + 1 ))
+height=$(( distance / 5 + 2 ));  (( height <= ceiling )) || height=$ceiling
+steps=$(( distance / stride ));  (( steps >= 10 ))      || steps=10; (( steps <= 60 )) || steps=60
+
+printf '\033[?25l'
+trap 'printf "\033[?25h"' EXIT
+
+draw "$(( x0 - rest_offset ))" "$perch" "${rest}_$facing"
+sleep 0.4
+for (( s = 1; s < steps; s++ )); do
+  x=$(( x0 + (x1 - x0) * s / steps ))
+  y=$(( perch - (8 * height * s * (steps - s) + steps * steps) / (2 * steps * steps) ))
+  draw "$(( x - moving_offset ))" "$y" "${moving[s % ${#moving[@]}]}_$facing"
+  sleep "$delay"
+done
+draw "$(( x1 - rest_offset ))" "$perch" "${rest}_$facing"
+printf '\033[%dB' "${#rows[@]}"
